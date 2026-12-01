@@ -7,10 +7,11 @@ const {
     VALUATION_STATUS,
     round2,
     round4,
+    ouncePriceToKg,
     calculateMetalValues,
 } = require('../utils/metalPricing')
 const { getMarketPricesPerKg } = require('../utils/metalMarketPrice')
-const { getExchangeRate } = require('../utils/metalData')
+const { getExchangeRate, getLatestMetalQuote } = require('../utils/metalData')
 const { getProductPricePercent } = require('../utils/productPricing')
 const { getTableColumns } = require('drizzle-orm')
 const { wlMetalCalculator } = require('../schema/wl-metal-calculator')
@@ -321,8 +322,9 @@ const calculateMetalPrice = async (req, res) => {
             return {
                 ...metal,
                 ppm: ppm[i],
-                // saved price source "market" or price 0 => live market price
-                pricePerKg: settings[metal.column.priceSource] === 'market' || !(savedPrice > 0) ? null : savedPrice,
+                // saved price source "market" or price 0 => live market price;
+                // saved prices are USD per troy ounce (as in the Excel / metal apps) -> converted to per kg
+                pricePerKg: settings[metal.column.priceSource] === 'market' || !(savedPrice > 0) ? null : ouncePriceToKg(savedPrice),
                 // saved return rate 0 => default 85%
                 returnRate: savedReturnRate > 0 ? savedReturnRate : DEFAULT_RETURN_RATE,
                 minimumDeduction: Number(settings[metal.column.minimumDeduction]),
@@ -503,17 +505,65 @@ const defaultSettingsRecord = () => {
     }
 }
 
+// is_live_data: "0" = metal prices from the live market, "1" (or not sent) = everything from the database
+const LIVE_DATA = '0'
+const DATABASE_DATA = '1'
+
+/**
+ * Replaces only each metal's price (platinum/palladium/rhodium_price_per_kg, stored as USD per troy ounce)
+ * with the live market price in USD per troy ounce. Every other field stays as stored in the database.
+ */
+const applyLivePrices = async (records) => {
+    const quote = await getLatestMetalQuote(METALS.map((metal) => metal.symbol), CURRENCY)
+
+    const livePrices = METALS.map((metal) => {
+        const price = Number(quote.prices[metal.symbol])
+        if (!Number.isFinite(price) || price <= 0) {
+            throw new Error(`Live market price for ${metal.symbol} is not available`)
+        }
+        return [metal.column.pricePerKg, round2(price)]
+    })
+
+    return records.map((record) => ({ ...record, ...Object.fromEntries(livePrices) }))
+}
+
 const getMetalPriceCalculations = async (req, res) => {
     try {
+        const rawLiveData = req.body?.is_live_data
+        const isLiveData = isEmpty(rawLiveData) ? DATABASE_DATA : String(rawLiveData).trim()
+
+        if (![LIVE_DATA, DATABASE_DATA].includes(isLiveData)) {
+            return badRequest(res, 'is_live_data must be "0" (live metal prices) or "1" (database data).')
+        }
+
+        // "0": swap in live metal prices; "1": no live API call at all
+        const withPrices = async (records) => {
+            if (isLiveData !== LIVE_DATA) return records
+
+            try {
+                return await applyLivePrices(records)
+            } catch (error) {
+                console.error('Metal specifications live price error:', error.message)
+                return null
+            }
+        }
+        const livePriceUnavailable = () => res.status(503).json({
+            success: false,
+            message: 'Live metal prices are currently unavailable. Please try again shortly.',
+        })
+
         const records = await metalCalculatorModel.getCalculations()
 
         if (!records.length) {
+            const defaults = await withPrices([defaultSettingsRecord()])
+            if (!defaults) return livePriceUnavailable()
+
             return res.status(200).json(convertNulls({
                 success: true,
                 message: 'No saved metal price settings found. Default values are shown.',
                 data: {
                     total: 0,
-                    records: [formatSettings(defaultSettingsRecord())],
+                    records: defaults.map(formatSettings),
                 },
             }))
         }
@@ -526,12 +576,15 @@ const getMetalPriceCalculations = async (req, res) => {
             return exchangeRateUnavailable(res)
         }
 
+        const pricedRecords = await withPrices(usdRecords)
+        if (!pricedRecords) return livePriceUnavailable()
+
         return res.status(200).json(convertNulls({
             success: true,
             message: 'Metal price calculations retrieved successfully.',
             data: {
-                total: usdRecords.length,
-                records: usdRecords.map(formatSettings),
+                total: pricedRecords.length,
+                records: pricedRecords.map(formatSettings),
             },
         }))
     } catch (error) {

@@ -5,35 +5,63 @@
  * it never reads wl_metal_calculator, so calculator changes do not affect product prices.
  *
  * For each product (wl_products):
- *   prod_weight = total weight in grams, prod_pt / prod_pd / prod_ph = Pt / Pd / Rh in PPM
+ *   prod_weight = total weight in KG, prod_pt / prod_pd / prod_ph = Pt / Pd / Rh in PPM
  *
- *   Metal Quantity (g) = weight (g) x PPM / 1,000,000            (Function 1)
- *   Metal Value        = Metal Quantity (g) x live market price per gram (INR)
- *   originalPrice      = Platinum Value + Palladium Value + Rhodium Value
- *   productPrice       = originalPrice x admin_cent % (tbl_admin)
+ *   Same steps as UPDATED SUKHAD ENTERPRISES.xlsx:
+ *   B6  Metal Troy Ounces (100%) = weight (KG) x PPM x 0.001 / 31.1035   (=$A4*B4*0.001/31.1035)
+ *   B10 Payable Troy Ounces      = B6 x admin_cent % (tbl_admin)          (=B6*B8%)
+ *   B11 Truncated Troy Ounces    = TRUNC(B10, 3)                          (=TRUNC(B10,3))
+ *   B16 Metal Value              = B11 x live market price per troy ounce (INR)
+ *   B18 productPrice             = Platinum Value + Palladium Value + Rhodium Value
+ *   originalPrice                = B6 x live market price per troy ounce, summed (100%, not truncated)
+ *   Metal Quantity (g)           = weight (g) x PPM / 1,000,000            (Function 1, shown in priceDetails)
  */
 const { getLatestMetalPrices } = require('./metalData')
 const { calculatePreciousMetalContent, toSafeNumber } = require('./preciousMetal')
 const adminModel = require('../models/admin.model')
 const { currencyFields } = require('./currencySymbol')
 
+// const CURRENCY = 'INR'
 const CURRENCY = 'INR'
 const GRAMS_PER_TROY_OZ = 31.1034768
+const GRAMS_PER_KG = 1000
 const SYMBOLS = { platinum: 'XPT', palladium: 'XPD', rhodium: 'XRH' }
+const METALS = Object.keys(SYMBOLS)
+
+// Excel (UPDATED SUKHAD ENTERPRISES.xlsx): =$A4*B4*0.001/31.1035  (A4 = weight KG, B4 = PPM)
+const EXCEL_GRAMS_FACTOR = 0.001
+const EXCEL_GRAMS_PER_TROY_OZ = 31.1035
 
 const round2 = (n) => Math.round(n * 100) / 100
+const round6 = (n) => Math.round(n * 1000000) / 1000000
+
+// full precision; rounded only for display
+const metalTroyOunces = (weightKg, ppm) => (weightKg * ppm * EXCEL_GRAMS_FACTOR) / EXCEL_GRAMS_PER_TROY_OZ
+
+// Excel =B6*B8%
+const payableTroyOunces = (troyOunces, percent) => troyOunces * (percent / 100)
+
+// Excel =TRUNC(B10,3) -> Math.trunc(B10 * 1000) / 1000
+// (B10 * 1000 is cleaned to 9 decimals first so a float error such as 214.99999999997 stays 215, like Excel)
+const truncate3 = (value) => Math.trunc(Number((value * 1000).toFixed(9))) / 1000
 
 /**
- * Live market price per gram in INR, e.g. { platinum: 4201.55, palladium: 2805.10, rhodium: 26850.40 }.
+ * Live market price per gram in INR, e.g. { platinum: 4201.55, palladium: 2805.10, rhodium: 26850.40 },
+ * plus pricesPerOunce (INR per troy ounce, as quoted by the market) used for the metal values.
  * Loaded once per request (rates are cached for 60 seconds). Returns null when rates are unavailable; never throws.
  */
 const getMarketPricesPerGram = async () => {
     try {
         const perOunce = await getLatestMetalPrices(Object.values(SYMBOLS), CURRENCY)
 
-        return Object.fromEntries(
-            Object.entries(SYMBOLS).map(([metal, symbol]) => [metal, perOunce[symbol] / GRAMS_PER_TROY_OZ])
-        )
+        return {
+            ...Object.fromEntries(
+                Object.entries(SYMBOLS).map(([metal, symbol]) => [metal, perOunce[symbol] / GRAMS_PER_TROY_OZ])
+            ),
+            pricesPerOunce: Object.fromEntries(
+                Object.entries(SYMBOLS).map(([metal, symbol]) => [metal, perOunce[symbol]])
+            ),
+        }
     } catch (error) {
         console.error('Product pricing market rate error:', error.message)
         return null
@@ -66,32 +94,48 @@ const getProductPricePercent = async () => {
  */
 const calculateProductPrice = (product, pricesPerGram, pricePercent) => {
     const content = calculatePreciousMetalContent({
-        weight: product?.prodWeight,
+        // prod_weight is stored in KG (same as the calculator weight)
+        weight: toSafeNumber(product?.prodWeight) * GRAMS_PER_KG,
         pt: product?.prodPt,
         pd: product?.prodPd,
         rh: product?.prodPh,
     })
 
-    const hasPrices = Boolean(pricesPerGram)
-    const value = (metal) => hasPrices ? content.exactGrams[metal] * pricesPerGram[metal] : null
+    // Excel: =$A4*B4*0.001/31.1035 -> troy ounces per metal (full precision)
+    const weightKg = toSafeNumber(product?.prodWeight)
+    const troyOunces = Object.fromEntries(
+        METALS.map((metal) => [metal, metalTroyOunces(weightKg, content.ppm[metal])])
+    )
+    troyOunces.total = troyOunces.platinum + troyOunces.palladium + troyOunces.rhodium
 
-    const fullValues = {
-        platinum: value('platinum'),
-        palladium: value('palladium'),
-        rhodium: value('rhodium'),
-    }
+    // troy ounces x live market price per troy ounce (same units)
+    const hasPrices = Boolean(pricesPerGram)
+    const pricePerOunce = (metal) => pricesPerGram.pricesPerOunce[metal]
+
+    // 100% value (B6 x price), shown as originalPrice
+    const fullValue = (metal) => hasPrices ? troyOunces[metal] * pricePerOunce(metal) : null
     const originalPrice = hasPrices
-        ? round2(fullValues.platinum + fullValues.palladium + fullValues.rhodium)
+        ? round2(fullValue('platinum') + fullValue('palladium') + fullValue('rhodium'))
         : null
 
-    // shown amounts = admin_cent % of the full values (not shown when the percentage is unavailable)
-    const shown = (amount) =>
-        amount === null || pricePercent === null ? null : round2((amount * pricePercent) / 100)
+    // Excel B10 / B11 / B16: payable ounces (admin_cent %), truncated to 3 decimals, x price per ounce
+    // (not shown when the market price or the percentage is unavailable)
+    const canPrice = hasPrices && pricePercent !== null
+    const metalValue = (metal) => canPrice
+        ? truncate3(payableTroyOunces(troyOunces[metal], pricePercent)) * pricePerOunce(metal)
+        : null
+    const values = Object.fromEntries(METALS.map((metal) => [metal, metalValue(metal)]))
+
+    // Excel B18: sum of the metal values
+    const productPrice = canPrice
+        ? round2(values.platinum + values.palladium + values.rhodium)
+        : null
+    const shown = (amount) => amount === null ? null : round2(amount)
 
     const pricePerGram = (metal) => hasPrices ? round2(pricesPerGram[metal]) : null
 
     return {
-        productPrice: shown(originalPrice),
+        productPrice,
         originalPrice,
         ...currencyFields(CURRENCY),
         priceDetails: {
@@ -104,13 +148,17 @@ const calculateProductPrice = (product, pricesPerGram, pricePercent) => {
             palladiumGrams: content.grams.palladium,
             rhodiumGrams: content.grams.rhodium,
             totalMetalGrams: content.grams.total,
+            platinumTroyOunces: round6(troyOunces.platinum),
+            palladiumTroyOunces: round6(troyOunces.palladium),
+            rhodiumTroyOunces: round6(troyOunces.rhodium),
+            totalTroyOunces: round6(troyOunces.total),
             platinumPricePerGram: pricePerGram('platinum'),
             palladiumPricePerGram: pricePerGram('palladium'),
             rhodiumPricePerGram: pricePerGram('rhodium'),
-            platinum: shown(fullValues.platinum),
-            palladium: shown(fullValues.palladium),
-            rhodium: shown(fullValues.rhodium),
-            grandTotal: shown(originalPrice),
+            platinum: shown(values.platinum),
+            palladium: shown(values.palladium),
+            rhodium: shown(values.rhodium),
+            grandTotal: productPrice,
         },
     }
 }

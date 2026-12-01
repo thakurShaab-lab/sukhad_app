@@ -2,23 +2,23 @@
  * Metal price calculator (/metal_stats_pages/metal-price-calculator) - calculation logic only.
  * Not used by product pricing (see productPricing.js).
  *
- * Based on the "UPDATED SUKHAD ENTERPRISES" workbook, calculated in KG instead of troy ounces
- * (prices are per KG), with no 3-decimal truncation of quantities.
+ * Same calculation as the "UPDATED SUKHAD ENTERPRISES" workbook, in troy ounces:
  *
  * Per metal (Pt, Pd, Rh):
- *   1. Theoretical KG = scrap weight KG x PPM / 1,000,000
- *   2. Returned KG    = theoretical KG x return rate / 100
- *   3. Payable KG     = minimum deduction (PPM of the scrap weight) applied after the return rate:
- *                       payable KG = max(min(returned KG, theoretical KG - weight KG x deduction PPM / 1,000,000), 0)
- *                       i.e. the deduction is the return-rate loss, but never less than the minimum deduction.
- *                       With deduction 0 this is exactly the workbook (returned KG).
- *   4. Metal value    = payable KG x price per KG
- *   5. Refining       = payable KG x refining charge per KG
+ *   1. Ounces at 100%  (B6)  = scrap weight KG x PPM x 0.001 / 31.1035            (=$A4*B4*0.001/31.1035)
+ *   2. Returned ounces (B10) = B6 x return rate / 100                              (=B6*B8%)
+ *   3. Minimum deduction     = applied after the return rate (not in the workbook; 0 = workbook):
+ *                              max(min(B10, B6 - weight KG x deduction PPM x 0.001 / 31.1035), 0)
+ *   4. Payable ounces  (B11) = TRUNC(step 3, 3)                                    (=TRUNC(B10,3))
+ *   5. Metal value     (B16) = B11 x price per troy ounce                         (=B12*B11)
+ *   6. Refining              = payable KG (B11 in KG) x refining charge per KG (not in the workbook)
  * Totals:
- *   6. Gross metal value = Pt value + Pd value + Rh value
- *   7. Treatment fee     = scrap weight KG x treatment fee (charged once)
- *   8. Lease charge      = gross metal value x interest rate / 100 x days out / 365   (workbook: =B18*B19*120/365)
- *   9. Final scrap value = gross metal value - refining charges - treatment fee - lease charge
+ *   7. Gross metal value (B18) = Pt value + Pd value + Rh value                     (=B16+C16+D16)
+ *   8. Treatment fee           = scrap weight KG x treatment fee (charged once; not in the workbook)
+ *   9. Lease charge      (B20) = B18 x interest rate % x days out / 365              (=B18*B19*120/365)
+ *  10. Final scrap value (B21) = B18 - refining charges - treatment fee - lease      (=B18-B20)
+ *
+ * Prices come in per KG (market / saved settings) and are converted back to per troy ounce for step 5.
  */
 
 // metal price calculator currency (product prices in productPricing.js stay in INR)
@@ -29,6 +29,10 @@ const KG_PER_LB = 0.45359237
 const GRAMS_PER_TROY_OZ = 31.1034768
 const TROY_OZ_PER_KG = GRAMS_PER_KG / GRAMS_PER_TROY_OZ
 const DAYS_PER_YEAR = 365
+
+// workbook constants: =$A4*B4*0.001/31.1035
+const EXCEL_GRAMS_FACTOR = 0.001
+const EXCEL_GRAMS_PER_TROY_OZ = 31.1035
 
 // defaults shown in the calculator settings screen
 const DEFAULT_RETURN_RATE = 85
@@ -51,8 +55,18 @@ const round2 = (n) => roundTo(n, 2)
 const round4 = (n) => roundTo(n, 4)
 const round8 = (n) => roundTo(n, 8)
 
-// price per troy ounce -> price per KG
+// price per troy ounce -> price per KG (and back)
 const ouncePriceToKg = (pricePerOunce) => pricePerOunce * TROY_OZ_PER_KG
+const kgPriceToOunce = (pricePerKg) => pricePerKg / TROY_OZ_PER_KG
+
+// workbook troy ounces (B6) for a weight in KG and a PPM
+const troyOunces = (weightKg, ppm) => (weightKg * ppm * EXCEL_GRAMS_FACTOR) / EXCEL_GRAMS_PER_TROY_OZ
+// workbook troy ounces -> KG (inverse of troyOunces)
+const ouncesToKg = (ounces) => (ounces * EXCEL_GRAMS_PER_TROY_OZ) / GRAMS_PER_KG
+
+// =TRUNC(value, 3); value * 1000 is cleaned to 9 decimals first so a float error such as
+// 214.99999999997 stays 215 (as in Excel)
+const truncate3 = (value) => Math.trunc(Number((value * 1000).toFixed(9))) / 1000
 
 /**
  * @param weight, weightUnit ('kg' | 'lb'), treatmentFee (per KG of scrap), daysOut, interestRate (% per year)
@@ -71,11 +85,20 @@ const calculateMetalValues = ({
     const hasScrapDetails = weightKg > 0 && metals.some((metal) => metal.ppm > 0)
 
     const exact = metals.map((metal) => {
-        const theoreticalKg = (weightKg * metal.ppm) / PPM_DIVISOR
-        const returnedKg = (theoreticalKg * metal.returnRate) / 100
-        const minimumDeductionKg = (weightKg * metal.minimumDeduction) / PPM_DIVISOR
-        const payableKg = Math.max(Math.min(returnedKg, theoreticalKg - minimumDeductionKg), 0)
-        const grossValue = payableKg * metal.pricePerKg
+        // workbook B6 / B10 / B11 in troy ounces
+        const theoreticalOz = troyOunces(weightKg, metal.ppm)
+        const returnedOz = (theoreticalOz * metal.returnRate) / 100
+        const minimumDeductionOz = troyOunces(weightKg, metal.minimumDeduction)
+        const payableOz = truncate3(Math.max(Math.min(returnedOz, theoreticalOz - minimumDeductionOz), 0))
+
+        // workbook B16: payable ounces x price per troy ounce
+        const grossValue = payableOz * kgPriceToOunce(metal.pricePerKg)
+
+        // same quantities in KG for the existing response fields and the per-KG refining charge
+        const theoreticalKg = ouncesToKg(theoreticalOz)
+        const returnedKg = ouncesToKg(returnedOz)
+        const minimumDeductionKg = ouncesToKg(minimumDeductionOz)
+        const payableKg = ouncesToKg(payableOz)
         const refiningCharge = payableKg * metal.refiningChargePerKg
 
         return { metal, theoreticalKg, returnedKg, minimumDeductionKg, payableKg, grossValue, refiningCharge }

@@ -20,8 +20,6 @@ const getFaqs = async () => {
         .where(eq(wlFaq.status, 1))
         .orderBy(asc(wlFaq.sortOrder), asc(wlFaq.faqId))
 
-        console.log('FAQs DATA:', faqs)
-
     return faqs.map((faq) => ({
         ...faq,
         faq_answer: formatHtml(faq.faq_answer)
