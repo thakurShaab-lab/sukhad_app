@@ -5,7 +5,7 @@ const wlProducts = mysqlTable("wl_products", {
 	categoryId: int("category_id").default(0),
 	categoryLinks: varchar("category_links", { length: 80 }),
 	productTitle: varchar("product_title", { length: 100 }).notNull(),
-	productCode: varchar("product_code", { length: 80 }),
+	productCode: varchar("product_code", { length: 255 }),
 	referenceId: varchar("reference_id", { length: 255 }),
 	productMake: varchar("product_make", { length: 150 }),
 	productModel: varchar("product_model", { length: 100 }),
