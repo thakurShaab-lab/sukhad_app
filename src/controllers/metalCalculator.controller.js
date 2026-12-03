@@ -278,18 +278,13 @@ const calculateMetalPrice = async (req, res) => {
         // weight and every PPM 0 (or not sent): nothing to calculate, no market price fetch, all values 0
         const allZero = weight === 0 && ppm.every((value) => value === 0)
 
-        // saved calculator settings (the single wl_metal_calculator record, or null) and the admin_cent % (tbl_admin)
+        // saved calculator settings (the single wl_metal_calculator record, or null) and the admin_cent % (tbl_admin).
+        // admin_cent is only shown (adminCent key); it is NOT applied in the calculator: the only percentage
+        // is the saved return rate per metal (Excel B8), so an unavailable admin_cent does not block the calculation
         let [settings, pricePercent] = await Promise.all([
             metalCalculatorModel.findLatestCalculation(),
             getProductPricePercent(),
         ])
-
-        if (pricePercent === null) {
-            return res.status(503).json({
-                success: false,
-                message: 'Price percentage setting is currently unavailable. Please try again shortly.',
-            })
-        }
 
         if (settings) {
             try {
@@ -405,12 +400,9 @@ const calculateMetalPrice = async (req, res) => {
             }
             : calculatedPrices
 
-        // shown amounts = admin_cent % of the full calculated amounts (same as the product price);
-        // the per-kg prices shown when there are no scrap details are market prices and are not scaled
-        const applyPercent = (value) => round2((value * pricePercent) / 100)
-        const shownPrices = valuationStatus === VALUATION_STATUS.PENDING
-            ? prices
-            : Object.fromEntries(Object.entries(prices).map(([key, value]) => [key, applyPercent(value)]))
+        // shown amounts = the calculated amounts (return rate already applied per metal, Excel B8);
+        // admin_cent is not applied again, so prices / totalValue equal originalPrices / originalTotalValue
+        const shownPrices = prices
 
         return res.status(200).json(convertNulls({
             success: true,
@@ -434,7 +426,7 @@ const calculateMetalPrice = async (req, res) => {
                 treatmentFee: round2(totalTreatmentFee),
                 financeCharge: round2(financeCharge),
                 adminCent: pricePercent,
-                totalValue: applyPercent(totalValue),
+                totalValue: round2(totalValue),
                 originalTotalValue: round2(totalValue),
                 prices: { ...currencyFields(currency), ...shownPrices },
                 originalPrices: { ...currencyFields(currency), ...prices },
