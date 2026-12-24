@@ -1,10 +1,10 @@
-const { mysqlTable, mysqlEnum, primaryKey, int, tinyint, float, varchar, text, date, datetime } = require("drizzle-orm/mysql-core")
+const { mysqlTable, mysqlEnum, primaryKey, int, tinyint, float, varchar, text, date, datetime } = require("drizzle-orm/mysql-core");
 
 const wlCustomers = mysqlTable("wl_customers", {
 	customersId: int("customers_id").autoincrement().notNull(),
 	parentId: int("parent_id").default(0),
-	memberType: tinyint("member_type").default(3).notNull(), 												// 1-Admin, 2-Subadmin,3=User
-	memNature: tinyint("mem_nature").default(1).notNull(),   												// 1=Buyer,2=Seller
+	memberType: tinyint("member_type").default(3).notNull(),
+	memNature: tinyint("mem_nature").default(1).notNull(),
 	registrationId: varchar("registration_id", { length: 150 }),
 	dealsIn: varchar("deals_in", { length: 50 }),
 	userName: varchar("user_name", { length: 80 }),
@@ -15,6 +15,7 @@ const wlCustomers = mysqlTable("wl_customers", {
 	lastName: varchar("last_name", { length: 32 }),
 	storeName: varchar("store_name", { length: 50 }),
 	gender: mysqlEnum(['Male','Female','Rather not say']).default('Male'),
+	// you can use { mode: 'date' }, if you want to have Date as type for this column
 	birthDate: date("birth_date", { mode: 'string' }),
 	profilePhoto: varchar("profile_photo", { length: 100 }),
 	phoneNumber: varchar("phone_number", { length: 32 }),
@@ -41,31 +42,31 @@ const wlCustomers = mysqlTable("wl_customers", {
 	actkey: varchar({ length: 32 }).notNull(),
 	userUqToken: varchar("user_uq_token", { length: 70 }),
 	isHome: mysqlEnum("is_home", ['Y','N']).default('N'),
-	status: mysqlEnum(['0','1','2','3']).default('0').notNull(),   												// 0=Inactive,1=Active,2=Deleted,3=Guest
+	status: mysqlEnum(['0','1','2','3']).default('0').notNull(),
 	lastStatus: tinyint("last_status").notNull(),
-	trashedBy: int("trashed_by").notNull(),																		// admin id
-	trashed: tinyint().notNull(),  																				// 1=Yes,0=No
-	isReverted: tinyint("is_reverted").notNull(),																// 1=Reverted,0=No
-	isVerified: mysqlEnum("is_verified", ['0','1','2']).default('0').notNull(),									// 0=unverfied or pending ,1=verfied or approve,2=Reject	
+	trashedBy: int("trashed_by").notNull(),
+	trashed: tinyint().notNull(),
+	isReverted: tinyint("is_reverted").notNull(),
+	isVerified: mysqlEnum("is_verified", ['0','1','2']).default('0').notNull(),
 	isVerifiedMobile: mysqlEnum("is_verified_mobile", ['0','1']).default('0').notNull(),
 	loginType: mysqlEnum("login_type", ['normal','facebook','twitter']).default('normal').notNull(),
 	accountCreatedDate: datetime("account_created_date", { mode: 'string'}),
 	currentLogin: datetime("current_login", { mode: 'string'}),
 	lastLoginDate: datetime("last_login_date", { mode: 'string'}),
 	ipAddress: varchar("ip_address", { length: 25 }).notNull(),
-	isBlocked: mysqlEnum("is_blocked", ['0','1']).default('0').notNull(),										// 0=unblocked,1=blocked
+	isBlocked: mysqlEnum("is_blocked", ['0','1']).default('0').notNull(),
 	blockTime: datetime("block_time", { mode: 'string'}).default('0000-00-00 00:00:00').notNull(),
 	numberOfLoginTry: int("number_of_login_try").default(0).notNull(),
 	replied: mysqlEnum(['Y','N']).default('N').notNull(),
-	verifyCode: int("verify_code"),																				// Mobile Verify Code
+	verifyCode: int("verify_code"),
 	appId: varchar("app_id", { length: 255 }),
 	deviceId: text("device_id"),
 	appType: varchar("app_type", { length: 255 }),
 	tempMobile: varchar("temp_mobile", { length: 20 }),
 	tempEmail: varchar("temp_email", { length: 80 }),
-	isVerifiedMailOnce: tinyint("is_verified_mail_once").default(0).notNull(),									// 1=Yes,0=No
+	isVerifiedMailOnce: tinyint("is_verified_mail_once").default(0).notNull(),
 	myRefCodeUsers: int("my_ref_code_users").notNull(),
-	isImport: tinyint("is_import").default(0).notNull(),														// 1=Imported from excel,0=No
+	isImport: tinyint("is_import").default(0).notNull(),
 	sellerRating: varchar("seller_rating", { length: 30 }),
 	shipOnTime: varchar("ship_on_time", { length: 30 }),
 	chatResponse: varchar("chat_response", { length: 30 }),
@@ -82,11 +83,11 @@ const wlCustomers = mysqlTable("wl_customers", {
 	shippingAmount: float("shipping_amount", { precision: 10, scale: 2 }).default(0).notNull(),
 	referApproved: tinyint("refer_approved").default(0).notNull(),
 	referUser: int("refer_user").default(0).notNull(),
-	isBulkActive: tinyint("is_bulk_active").default(0).notNull(),												// 	1=Yes,0=No
-	xlsType: mysqlEnum("xls_type", ['0','1','2']).default('0').notNull(),										// 0=Normal,1=Bulk sheet, 2=mysql file
+	isBulkActive: tinyint("is_bulk_active").default(0).notNull(),
+	xlsType: mysqlEnum("xls_type", ['0','1','2']).default('0').notNull(),
 },
 (table) => [
 	primaryKey({ columns: [table.customersId], name: "wl_customers_customers_id"}),
-])
+]);
 
-module.exports = { wlCustomers }
+module.exports = { wlCustomers };

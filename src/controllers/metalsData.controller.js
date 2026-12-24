@@ -1,4 +1,5 @@
 const { getMetalRates } = require('../utils/metalData')
+const { applyMarginsToRates } = require('../utils/metalMargin')
 
 // live metal rates are shown in USD (product prices stay in INR)
 const METAL_RATES_CURRENCY = 'USD'
@@ -18,7 +19,8 @@ const metalData = async (req, res) => {
       })
     }
 
-    const data = await getMetalRates(metals, METAL_RATES_CURRENCY)
+    // live metal rates with the tbl_admin margin (+/-) applied to each metal price
+    const data = await applyMarginsToRates(await getMetalRates(metals, METAL_RATES_CURRENCY))
 
     res.status(200).json(convertNulls({
       success: true,

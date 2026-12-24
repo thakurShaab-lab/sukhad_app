@@ -16,6 +16,7 @@ const { getProductPricePercent } = require('../utils/productPricing')
 const { getTableColumns } = require('drizzle-orm')
 const { wlMetalCalculator } = require('../schema/wl-metal-calculator')
 const { currencyFields } = require('../utils/currencySymbol')
+const { getMetalMargins, applyMargin, adjustPrice } = require('../utils/metalMargin')
 
 /**
  * Calculator settings vs calculator input:
@@ -281,9 +282,11 @@ const calculateMetalPrice = async (req, res) => {
         // saved calculator settings (the single wl_metal_calculator record, or null) and the admin_cent % (tbl_admin).
         // admin_cent is only shown (adminCent key); it is NOT applied in the calculator: the only percentage
         // is the saved return rate per metal (Excel B8), so an unavailable admin_cent does not block the calculation
-        let [settings, pricePercent] = await Promise.all([
+        // margins (tbl_admin +/- per metal) are applied to every metal price per troy ounce: saved and live market prices
+        let [settings, pricePercent, margins] = await Promise.all([
             metalCalculatorModel.findLatestCalculation(),
             getProductPricePercent(),
+            getMetalMargins(),
         ])
 
         if (settings) {
@@ -319,7 +322,10 @@ const calculateMetalPrice = async (req, res) => {
                 ppm: ppm[i],
                 // saved price source "market" or price 0 => live market price;
                 // saved prices are USD per troy ounce (as in the Excel / metal apps) -> converted to per kg
-                pricePerKg: settings[metal.column.priceSource] === 'market' || !(savedPrice > 0) ? null : ouncePriceToKg(savedPrice),
+                // saved price +/- the tbl_admin margin of the metal
+                pricePerKg: settings[metal.column.priceSource] === 'market' || !(savedPrice > 0)
+                    ? null
+                    : ouncePriceToKg(adjustPrice(savedPrice, margins[metal.symbol])),
                 // saved return rate 0 => default 85%
                 returnRate: savedReturnRate > 0 ? savedReturnRate : DEFAULT_RETURN_RATE,
                 minimumDeduction: Number(settings[metal.column.minimumDeduction]),
@@ -335,7 +341,8 @@ const calculateMetalPrice = async (req, res) => {
 
         if (marketSymbols.length) {
             try {
-                market = await getMarketPricesPerKg(marketSymbols, currency)
+                // live market price +/- the tbl_admin margin of each metal
+                market = await getMarketPricesPerKg(marketSymbols, currency, margins)
             } catch (error) {
                 console.error('Metal price calculator market rate error:', error.message)
 
@@ -506,14 +513,18 @@ const DATABASE_DATA = '1'
  * with the live market price in USD per troy ounce. Every other field stays as stored in the database.
  */
 const applyLivePrices = async (records) => {
-    const quote = await getLatestMetalQuote(METALS.map((metal) => metal.symbol), CURRENCY)
+    const [quote, margins] = await Promise.all([
+        getLatestMetalQuote(METALS.map((metal) => metal.symbol), CURRENCY),
+        getMetalMargins(),
+    ])
 
     const livePrices = METALS.map((metal) => {
         const price = Number(quote.prices[metal.symbol])
         if (!Number.isFinite(price) || price <= 0) {
             throw new Error(`Live market price for ${metal.symbol} is not available`)
         }
-        return [metal.column.pricePerKg, round2(price)]
+        // live market price +/- the tbl_admin margin of the metal
+        return [metal.column.pricePerKg, applyMargin(round2(price), margins[metal.symbol])]
     })
 
     return records.map((record) => ({ ...record, ...Object.fromEntries(livePrices) }))

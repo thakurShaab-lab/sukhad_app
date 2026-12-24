@@ -3,6 +3,7 @@ const { resolveMediaUrl } = require('../utils/mediaUrl')
 const env = require('../config/env')
 const { convertNulls } = require('../utils/convertNulls')
 const { getMetalRates } = require('../utils/metalData')
+const { applyMarginsToRates } = require('../utils/metalMargin')
 
 // live metal rates are shown in USD (product prices stay in INR)
 const METAL_RATES_CURRENCY = 'USD'
@@ -101,7 +102,8 @@ const getHomePage = async (req, res) => {
             app_type: String(app_type).trim(),
         })
 
-        const metalRates = await getMetalRates(undefined, METAL_RATES_CURRENCY)
+        // live metal rates with the tbl_admin margin (+/-) applied to each metal price
+        const metalRates = await applyMarginsToRates(await getMetalRates(undefined, METAL_RATES_CURRENCY))
 
         return res.status(200).json(convertNulls({
             success: true,

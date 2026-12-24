@@ -11,12 +11,13 @@
  *   B6  Metal Troy Ounces (100%) = weight (KG) x PPM x 0.001 / 31.1035   (=$A4*B4*0.001/31.1035)
  *   B10 Payable Troy Ounces      = B6 x admin_cent % (tbl_admin)          (=B6*B8%)
  *   B11 Truncated Troy Ounces    = TRUNC(B10, 3)                          (=TRUNC(B10,3))
- *   B16 Metal Value              = B11 x live market price per troy ounce (INR)
+ *   B16 Metal Value              = B11 x live market price per troy ounce (USD +/- tbl_admin margin, converted to INR)
  *   B18 productPrice             = Platinum Value + Palladium Value + Rhodium Value
  *   originalPrice                = B6 x live market price per troy ounce, summed (100%, not truncated)
  *   Metal Quantity (g)           = weight (g) x PPM / 1,000,000            (Function 1, shown in priceDetails)
  */
-const { getLatestMetalPrices } = require('./metalData')
+const { getLatestMetalPrices, getExchangeRate } = require('./metalData')
+const { getMetalMargins, adjustPrice } = require('./metalMargin')
 const { calculatePreciousMetalContent, toSafeNumber } = require('./preciousMetal')
 const adminModel = require('../models/admin.model')
 const { currencyFields } = require('./currencySymbol')
@@ -45,14 +46,28 @@ const payableTroyOunces = (troyOunces, percent) => troyOunces * (percent / 100)
 // (B10 * 1000 is cleaned to 9 decimals first so a float error such as 214.99999999997 stays 215, like Excel)
 const truncate3 = (value) => Math.trunc(Number((value * 1000).toFixed(9))) / 1000
 
+// live market prices are quoted in USD per troy ounce; the tbl_admin margin is applied in USD, then converted
+const MARKET_CURRENCY = 'USD'
+
 /**
  * Live market price per gram in INR, e.g. { platinum: 4201.55, palladium: 2805.10, rhodium: 26850.40 },
- * plus pricesPerOunce (INR per troy ounce, as quoted by the market) used for the metal values.
+ * plus pricesPerOunce (INR per troy ounce) used for the metal values:
+ *   1. live market price per troy ounce in USD
+ *   2. +/- the tbl_admin margin of the metal (USD per troy ounce, same logic as the other metal price APIs)
+ *   3. converted to INR with the live USD -> INR exchange rate
  * Loaded once per request (rates are cached for 60 seconds). Returns null when rates are unavailable; never throws.
  */
 const getMarketPricesPerGram = async () => {
     try {
-        const perOunce = await getLatestMetalPrices(Object.values(SYMBOLS), CURRENCY)
+        const [usdPerOunce, margins, usdToInr] = await Promise.all([
+            getLatestMetalPrices(Object.values(SYMBOLS), MARKET_CURRENCY),
+            getMetalMargins(),
+            getExchangeRate(MARKET_CURRENCY, CURRENCY),
+        ])
+
+        const perOunce = Object.fromEntries(
+            Object.values(SYMBOLS).map((symbol) => [symbol, adjustPrice(usdPerOunce[symbol], margins[symbol]) * usdToInr])
+        )
 
         return {
             ...Object.fromEntries(

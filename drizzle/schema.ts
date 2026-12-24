@@ -1,4 +1,4 @@
-import { mysqlTable, mysqlSchema, AnyMySqlColumn, primaryKey, int, varchar, text, float, smallint, mysqlEnum, datetime, date, bigint, char, tinytext, timestamp, longtext, index, tinyint } from "drizzle-orm/mysql-core"
+import { mysqlTable, mysqlSchema, AnyMySqlColumn, primaryKey, int, varchar, text, float, smallint, mysqlEnum, datetime, date, bigint, decimal, char, tinytext, timestamp, longtext, index, unique, tinyint } from "drizzle-orm/mysql-core"
 import { sql } from "drizzle-orm"
 
 export const restLogs = mysqlTable("rest_logs", {
@@ -72,8 +72,15 @@ export const tblAdmin = mysqlTable("tbl_admin", {
 	headerQuote: varchar("header_quote", { length: 255 }),
 	aboutWebsite: text("about_website"),
 	deliveryLeftStatus: tinyint("delivery_left_status").default(1).notNull(),
+	adminCent: decimal("admin_cent", { precision: 5, scale: 2 }).default('0.00').notNull(),
 	verificationStatus: tinyint("verification_status").default(1).notNull(),
 	emailVerificationStatus: tinyint("email_verification_status").default(1).notNull(),
+	ptMarginAmount: decimal("pt_margin_amount", { precision: 5, scale: 2 }).default('0.00').notNull(),
+	pdMarginAmount: decimal("pd_margin_amount", { precision: 5, scale: 2 }).default('0.00').notNull(),
+	rhMarginAmount: decimal("rh_margin_amount", { precision: 5, scale: 2 }).default('0.00').notNull(),
+	pt: mysqlEnum(['+','-']).default('-').notNull(),
+	pd: mysqlEnum(['+','-']).default('-').notNull(),
+	rh: mysqlEnum(['+','-']).default('-').notNull(),
 },
 (table) => [
 	primaryKey({ columns: [table.adminId], name: "tbl_admin_admin_id"}),
@@ -264,6 +271,30 @@ export const wlCronTracker = mysqlTable("wl_cron_tracker", {
 },
 (table) => [
 	primaryKey({ columns: [table.logId], name: "wl_cron_tracker_log_id"}),
+]);
+
+export const wlCronUpdatePrice = mysqlTable("wl_cron_update_price", {
+	id: int({ unsigned: true }).autoincrement().notNull(),
+	symbol: varchar({ length: 10 }).notNull(),
+	metalName: varchar("metal_name", { length: 50 }).default('').notNull(),
+	baseCurrency: char("base_currency", { length: 3 }).default('USD').notNull(),
+	price: decimal({ precision: 18, scale: 6 }).default('0.000000').notNull(),
+	previousPrice: decimal("previous_price", { precision: 18, scale: 6 }),
+	// you can use { mode: 'date' }, if you want to have Date as type for this column
+	rateDate: date("rate_date", { mode: 'string' }),
+	rateTimestamp: int("rate_timestamp", { unsigned: true }),
+	apiStatus: mysqlEnum("api_status", ['success','failed']).default('success').notNull(),
+	apiMessage: varchar("api_message", { length: 255 }).default('').notNull(),
+	apiResponse: text("api_response"),
+	lastSuccessAt: datetime("last_success_at", { mode: 'string'}),
+	createdAt: datetime("created_at", { mode: 'string'}).notNull(),
+	updatedAt: datetime("updated_at", { mode: 'string'}).notNull(),
+},
+(table) => [
+	index("idx_api_status").on(table.apiStatus),
+	index("idx_updated_at").on(table.updatedAt),
+	primaryKey({ columns: [table.id], name: "wl_cron_update_price_id"}),
+	unique("uq_symbol").on(table.symbol),
 ]);
 
 export const wlCurrencies = mysqlTable("wl_currencies", {
@@ -461,6 +492,7 @@ export const wlHeaderImages = mysqlTable("wl_header_images", {
 	id: int().autoincrement().notNull(),
 	headerImage: varchar("header_image", { length: 200 }).notNull(),
 	headerUrl: varchar("header_url", { length: 255 }),
+	buttonType: int("button_type").default(0).notNull(),
 	lineOne: varchar("line_one", { length: 100 }),
 	lineTwo: varchar("line_two", { length: 150 }),
 	lineThree: varchar("line_three", { length: 300 }),
@@ -497,6 +529,47 @@ export const wlMetaTags = mysqlTable("wl_meta_tags", {
 },
 (table) => [
 	primaryKey({ columns: [table.metaId], name: "wl_meta_tags_meta_id"}),
+]);
+
+export const wlMetalCalculator = mysqlTable("wl_metal_calculator", {
+	id: int().autoincrement().notNull(),
+	customersId: int("customers_id").default(0).notNull(),
+	appId: varchar("app_id", { length: 100 }),
+	deviceId: varchar("device_id", { length: 255 }),
+	currency: varchar({ length: 3 }).default('INR').notNull(),
+	returnRatePt: decimal("return_rate_pt", { precision: 7, scale: 4 }).default('85.0000').notNull(),
+	returnRatePd: decimal("return_rate_pd", { precision: 7, scale: 4 }).default('85.0000').notNull(),
+	returnRateRh: decimal("return_rate_rh", { precision: 7, scale: 4 }).default('85.0000').notNull(),
+	minimumDeductionPt: decimal("minimum_deduction_pt", { precision: 14, scale: 4 }).default('0.0000').notNull(),
+	minimumDeductionPd: decimal("minimum_deduction_pd", { precision: 14, scale: 4 }).default('0.0000').notNull(),
+	minimumDeductionRh: decimal("minimum_deduction_rh", { precision: 14, scale: 4 }).default('0.0000').notNull(),
+	treatmentFee: decimal("treatment_fee", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	refiningChargePt: decimal("refining_charge_pt", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	refiningChargePd: decimal("refining_charge_pd", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	refiningChargeRh: decimal("refining_charge_rh", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	daysOut: int("days_out").default(120).notNull(),
+	interestRate: decimal("interest_rate", { precision: 7, scale: 4 }).default('4.0000').notNull(),
+	platinumPricePerKg: decimal("platinum_price_per_kg", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	palladiumPricePerKg: decimal("palladium_price_per_kg", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	rhodiumPricePerKg: decimal("rhodium_price_per_kg", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	platinumPriceSource: mysqlEnum("platinum_price_source", ['user','market']).default('user').notNull(),
+	palladiumPriceSource: mysqlEnum("palladium_price_source", ['user','market']).default('user').notNull(),
+	rhodiumPriceSource: mysqlEnum("rhodium_price_source", ['user','market']).default('user').notNull(),
+	platinumPrice: decimal("platinum_price", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	palladiumPrice: decimal("palladium_price", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	rhodiumPrice: decimal("rhodium_price", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	grandTotal: decimal("grand_total", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	grossValue: decimal("gross_value", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	totalRefiningCharge: decimal("total_refining_charge", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	totalTreatmentFee: decimal("total_treatment_fee", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	financeCharge: decimal("finance_charge", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	totalValue: decimal("total_value", { precision: 18, scale: 2 }).default('0.00').notNull(),
+	createdAt: datetime("created_at", { mode: 'string'}).notNull(),
+	updatedAt: datetime("updated_at", { mode: 'string'}),
+},
+(table) => [
+	index("wl_metal_calculator_customers_id").on(table.customersId),
+	primaryKey({ columns: [table.id], name: "wl_metal_calculator_id"}),
 ]);
 
 export const wlNotification = mysqlTable("wl_notification", {
@@ -573,7 +646,7 @@ export const wlProducts = mysqlTable("wl_products", {
 	categoryId: int("category_id").default(0),
 	categoryLinks: varchar("category_links", { length: 80 }),
 	productTitle: varchar("product_title", { length: 100 }).notNull(),
-	productCode: varchar("product_code", { length: 80 }),
+	productCode: varchar("product_code", { length: 255 }),
 	referenceId: varchar("reference_id", { length: 255 }),
 	productMake: varchar("product_make", { length: 150 }),
 	productModel: varchar("product_model", { length: 100 }),
@@ -592,6 +665,11 @@ export const wlProducts = mysqlTable("wl_products", {
 	status: tinyint().default(1).notNull(),
 	addedDate: datetime("added_date", { mode: 'string'}).notNull(),
 	updatedDate: datetime("updated_date", { mode: 'string'}),
+	partNumber: varchar("part_number", { length: 255 }),
+	prodWeight: varchar("prod_weight", { length: 50 }),
+	prodPt: varchar("prod_pt", { length: 11 }),
+	prodPd: varchar("prod_pd", { length: 11 }),
+	prodPh: varchar("prod_ph", { length: 11 }),
 },
 (table) => [
 	primaryKey({ columns: [table.productId], name: "wl_products_product_id"}),

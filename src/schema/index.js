@@ -12,6 +12,7 @@ module.exports = {
   ...require("./wl-cms-pages"),
   ...require("./wl-configuration"),
   ...require("./wl-cron-tracker"),
+  ...require("./wl-cron-update-price"),
   ...require("./wl-currencies"),
   ...require("./wl-customers"),
   ...require("./wl-enquiry"),
@@ -34,4 +35,4 @@ module.exports = {
   ...require("./wl-transactions"),
   ...require("./wl-videos"),
   ...require("./wl-webhook-details"),
-}
+};

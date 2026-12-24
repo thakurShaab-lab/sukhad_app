@@ -1,10 +1,10 @@
-const { mysqlTable, mysqlEnum, primaryKey, int, varchar, datetime } = require("drizzle-orm/mysql-core")
+const { mysqlTable, mysqlEnum, primaryKey, int, varchar, datetime } = require("drizzle-orm/mysql-core");
 
 const wlHeaderImages = mysqlTable("wl_header_images", {
 	id: int().autoincrement().notNull(),
 	headerImage: varchar("header_image", { length: 200 }).notNull(),
 	headerUrl: varchar("header_url", { length: 255 }),
-	buttonType: int("button_type").default(0),
+	buttonType: int("button_type").default(0).notNull(),
 	lineOne: varchar("line_one", { length: 100 }),
 	lineTwo: varchar("line_two", { length: 150 }),
 	lineThree: varchar("line_three", { length: 300 }),
@@ -13,6 +13,6 @@ const wlHeaderImages = mysqlTable("wl_header_images", {
 },
 (table) => [
 	primaryKey({ columns: [table.id], name: "wl_header_images_id"}),
-])
+]);
 
-module.exports = { wlHeaderImages }
+module.exports = { wlHeaderImages };

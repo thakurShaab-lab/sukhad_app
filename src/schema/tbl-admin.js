@@ -1,4 +1,4 @@
-const { mysqlTable, mysqlEnum, primaryKey, int, tinyint, bigint, float, decimal, varchar, text, date, datetime } = require("drizzle-orm/mysql-core")
+const { mysqlTable, mysqlEnum, primaryKey, int, tinyint, bigint, decimal, float, varchar, text, date, datetime } = require("drizzle-orm/mysql-core");
 
 const tblAdmin = mysqlTable("tbl_admin", {
 	adminId: int("admin_id").autoincrement().notNull(),
@@ -55,12 +55,18 @@ const tblAdmin = mysqlTable("tbl_admin", {
 	headerQuote: varchar("header_quote", { length: 255 }),
 	aboutWebsite: text("about_website"),
 	deliveryLeftStatus: tinyint("delivery_left_status").default(1).notNull(),
+	adminCent: decimal("admin_cent", { precision: 5, scale: 2 }).default('0.00').notNull(),
 	verificationStatus: tinyint("verification_status").default(1).notNull(),
 	emailVerificationStatus: tinyint("email_verification_status").default(1).notNull(),
-	adminCent: decimal("admin_cent", { precision: 10, scale: 2 }).default(0).notNull(),
+	ptMarginAmount: decimal("pt_margin_amount", { precision: 5, scale: 2 }).default('0.00').notNull(),
+	pdMarginAmount: decimal("pd_margin_amount", { precision: 5, scale: 2 }).default('0.00').notNull(),
+	rhMarginAmount: decimal("rh_margin_amount", { precision: 5, scale: 2 }).default('0.00').notNull(),
+	pt: mysqlEnum(['+','-']).default('-').notNull(),
+	pd: mysqlEnum(['+','-']).default('-').notNull(),
+	rh: mysqlEnum(['+','-']).default('-').notNull(),
 },
 (table) => [
 	primaryKey({ columns: [table.adminId], name: "tbl_admin_admin_id"}),
-])
+]);
 
-module.exports = { tblAdmin }
+module.exports = { tblAdmin };
